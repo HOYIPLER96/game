@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>魔法学院：语灵学徒</title>
+    <!-- 加载 React 运行环境 -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- 加载 Tailwind CSS 样式库 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        /* 游戏专属 CSS 动画特效 */
+        @keyframes float { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-15px); } }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+        .animate-float { animation: float 4s ease-in-out infinite; }
+        .animate-shake { animation: shake 0.4s ease-in-out; }
+        .animate-fade-in { animation: fadeIn 0.8s ease-out forwards; }
+        .animate-fade-in-up { animation: fadeInUp 0.6s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes fadeInUp { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
+        .mask-image-bottom-gradient { 
+            mask-image: linear-gradient(to bottom, black 80%, transparent 100%); 
+            -webkit-mask-image: linear-gradient(to bottom, black 80%, transparent 100%); 
+        }
+        body { margin: 0; overflow: hidden; background-color: #000; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <!-- 游戏核心逻辑 -->
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- 图标组件 ---
+        const Sparkles = ({className}) => <span className={className}>✨</span>;
+        const BookOpen = ({className}) => <span className={className}>📖</span>;
+        const ArrowRight = ({className}) => <span className={className}>➡️</span>;
+        const CheckCircle2 = ({className}) => <span className={className}>✅</span>;
+        const XCircle = ({className}) => <span className={className}>❌</span>;
+        const MessageCircle = ({className}) => <span className={className}>💬</span>;
+        const Star = ({className}) => <span className={className}>⭐</span>;
+        const ShieldCheck = ({className}) => <span className={className}>🛡️</span>;
+        const Gift = ({className}) => <span className={className}>🎁</span>;
+        const Flame = ({className}) => <span className={className}>🔥</span>;
+        const Volume2 = ({className}) => <span className={className}>🔊</span>;
+        const VolumeX = ({className}) => <span className={className}>🔇</span>;
+
+        // --- 本地资源路径配置 (已修改为同级目录，不需要文件夹) ---
+        const ASSETS = {
+          bgm: "./bgm.mp3",
+          scenes: {
+            title: "./1_全屏封面.png",
+            ally: "./2_艾莉同学.png",
+            teacher: "./3_苍羽导师.png",
+            barrier: "./4_结界背景.png"
+          },
+          relics: [
+            "./灵能魔法水晶.png",
+            "./星空银河魔药.png",
+            "./上古符文法典.png",
+            "./森林治愈精灵.png"
+          ],
+          combos: [
+            "./星尘水晶瓶.png",
+            "./真理之眼.png",
+            "./冰晶雪鸮.png",
+            "./禁忌炼金卷轴.png",
+            "./幻光流萤.png",
+            "./守护树人.png"
+          ]
+        };
+
+        // --- 游戏题库设计 (20题) ---
+        const LEVEL_DATA = [
+          { title: "第1关：基础量词", type: "量词", question: "在魔法森林里，我们需要带上正确的飞行工具。一（  ）飞天扫帚。", options: ["把", "根", "条", "架"], answer: 0, explanation: "太棒了！扫帚通常带有手柄，因此用“把”作为量词最合适。" },
+          { title: "第2关：风的量词", type: "量词", question: "想要召唤风的精灵，必须用对咒语：突然，刮起了一（  ）狂风。", options: ["丝", "阵", "片", "个"], answer: 1, explanation: "“阵”常用于表示动作或自然现象发生的一段时间，一阵狂风最准确。" },
+          { title: "第3关：云的量词", type: "量词", question: "请捕捉天空中最美的那一（  ）祥云作为你的坐骑。", options: ["片", "朵", "群", "张"], answer: 1, explanation: "形容云朵通常用“朵”，非常有画面感哦！" },
+          { title: "第4关：光的量词", type: "量词", question: "魔杖顶端闪烁着一（  ）耀眼的光芒。", options: ["道", "颗", "条", "根"], answer: 0, explanation: "光线、闪电等长条形发光体，通常用“道”来形容。" },
+          { title: "第5关：迷雾阵-1", type: "错别字", question: "找出下列成语中【没有错别字】的一项，解开迷雾：", options: ["不可思异", "恍然大悟", "迫不急待", "兴高彩烈"], answer: 1, explanation: "完美！正确的写法是：不可思议、迫不及待、兴高采烈。“恍然大悟”完全正确。" },
+          { title: "第6关：迷雾阵-2", type: "错别字", question: "这句魔咒里有一个错别字，请把它找出来：\n“他每天刻苦炼习魔法，终于成功了。”", options: ["刻", "炼", "习", "功"], answer: 1, explanation: "真敏锐！应该是“练”习，丝旁的练哦。" },
+          { title: "第7关：迷雾阵-3", type: "错别字", question: "下面哪一个词语的写法是【正确】的？", options: ["振奋人心", "再接再励", "慢不经心", "走头无路"], answer: 0, explanation: "应该是：再接再厉、漫不经心、走投无路。“振奋人心”是正确的！" },
+          { title: "第8关：迷雾阵-4", type: "错别字", question: "魔药配方上写错了哪个字？\n“把草药放进锅里，然后轻轻绞拌。”", options: ["药", "进", "轻", "绞"], answer: 3, explanation: "应该是提手旁的“搅”拌，用手去动作哦。" },
+          { title: "第9关：标点结界-1", type: "标点符号", question: "请为这句魔咒加上正确的标点符号：\n校长大声宣布（  ）魔法大赛现在开始（  ）", options: ["， ！", "：“ ”！", "：“ ！”", "； 。"], answer: 2, explanation: "提示语在前面时用冒号和前双引号，感叹号要放在后双引号里面（：“ ！”）。" },
+          { title: "第10关：标点结界-2", type: "标点符号", question: "“这真是一本神奇的魔法书啊（  ）”艾莉感叹道。", options: ["！", "。", "？", "，"], answer: 0, explanation: "表示强烈情感的感叹句，句末要用感叹号“！”。" },
+          { title: "第11关：标点结界-3", type: "标点符号", question: "你想选哪种魔法宠物呢（  ）是猫头鹰，还是黑猫？", options: ["！", "。", "？", "，"], answer: 2, explanation: "这是一个疑问句，所以要用问号“？”。" },
+          { title: "第12关：标点结界-4", type: "标点符号", question: "我的背包里有魔杖（ ）水晶球（ ）斗篷和魔法书。", options: ["， ，", "、 、", "。 。", "； ；"], answer: 1, explanation: "并列的词语之间，要用顿号“、”来停顿。" },
+          { title: "第13关：修辞幻影-1", type: "修辞", question: "“夜空中的星星调皮地眨着眼睛。”这句话使用了什么修辞手法？", options: ["比喻", "拟人", "夸张", "排比"], answer: 1, explanation: "把星星当成人来写（眨眼睛），这是拟人手法。" },
+          { title: "第14关：修辞幻影-2", type: "修辞", question: "“天上的白云像一团团甜甜的棉花糖。”这句魔咒使用了什么修辞手法？", options: ["比喻", "拟人", "反问", "排比"], answer: 0, explanation: "把“白云”比作“棉花糖”，这是非常生动的比喻。" },
+          { title: "第15关：修辞幻影-3", type: "修辞", question: "“飞流直下三千尺，疑是银河落九天。”使用了哪种修辞手法？", options: ["比喻", "拟人", "夸张", "设问"], answer: 2, explanation: "夸大了瀑布的高度，这种艺术手法叫做夸张。" },
+          { title: "第16关：修辞幻影-4", type: "修辞", question: "“下课了，有的同学在看书，有的同学在下棋，有的同学在聊天。”这是：", options: ["比喻", "拟人", "夸张", "排比"], answer: 3, explanation: "连续使用了三个“有的...”，这构成了排比句型。" },
+          { title: "第17关：智慧之泉-1", type: "成语", question: "形容做事非常专心，注意力高度集中的成语是：", options: ["左顾右盼", "聚精会神", "三心二意", "东张西望"], answer: 1, explanation: "“聚精会神”就是指精神高度集中，施展魔法最需要它了！" },
+          { title: "第18关：智慧之泉-2", type: "成语", question: "魔法集市上人非常多，非常拥挤，可以用哪个成语形容？", options: ["门可罗雀", "人山人海", "空无一人", "寥寥无几"], answer: 1, explanation: "“人山人海”形容人群如山似海，非常壮观。" },
+          { title: "第19关：智慧之泉-3", type: "诗词", question: "“欲穷千里目”的下一句魔法口诀是：", options: ["更上一层楼", "黄河入海流", "低头思故乡", "处处闻啼鸟"], answer: 0, explanation: "王之涣的《登鹳雀楼》：欲穷千里目，更上一层楼。" },
+          { title: "第20关：终极试炼", type: "诗词", question: "“春眠不觉晓”的下一句是：", options: ["花落知多少", "处处闻啼鸟", "夜来风雨声", "春风吹又生"], answer: 1, explanation: "孟浩然的《春晓》：春眠不觉晓，处处闻啼鸟。恭喜你完成了所有试炼！" }
+        ];
+
+        // --- 圣物数据 ---
+        const BASE_RELICS_INFO = [
+          { id: 0, name: "灵能魔法水晶", desc: "散发幽蓝光芒的纯净水晶。" },
+          { id: 1, name: "星空银河魔药", desc: "装满璀璨星辰的神奇魔药。" },
+          { id: 2, name: "上古符文法典", desc: "记载失传魔法的古老书本。" },
+          { id: 3, name: "森林治愈精灵", desc: "带来好运的森林毛茸茸小精灵。" }
+        ];
+
+        const COMBO_RELICS_INFO = [
+          { req: [0, 1], name: "星尘水晶瓶", desc: "水晶与魔药的完美融合，能倒出无限的星光碎片。" },
+          { req: [0, 2], name: "真理之眼", desc: "镶嵌在法典上的水晶之眼，能看破一切魔法虚妄。" },
+          { req: [0, 3], name: "冰晶雪鸮", desc: "吸收了水晶之力的精灵，化身为带来寒冰魔力的雪鸮。" },
+          { req: [1, 2], name: "禁忌炼金卷轴", desc: "用星空魔药书写的神秘卷轴，记录着宇宙的真理。" },
+          { req: [1, 3], name: "幻光流萤", desc: "喝下星空魔药的精灵，变成了能在夜空画出银河的流萤。" },
+          { req: [2, 3], name: "守护树人", desc: "法典唤醒了远古的森林意志，诞生了守护学院的树人。" }
+        ];
+
+        // ==========================================
+        // 音效合成器：浏览器内置，不需要下载任何文件！
+        // ==========================================
+        const playCorrectSound = () => {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(523.25, ctx.currentTime); // C5 音阶
+                osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.1); // G5 音阶 (清脆的叮当声)
+                gain.gain.setValueAtTime(0.3, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.4);
+            } catch(e) { console.log("音效播放被阻截", e); }
+        };
+
+        const playWrongSound = () => {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(150, ctx.currentTime); // 低沉的声音
+                osc.frequency.linearRampToValueAtTime(100, ctx.currentTime + 0.2);
+                gain.gain.setValueAtTime(0.4, ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.2);
+            } catch(e) { console.log("音效播放被阻截", e); }
+        };
+
+        function App() {
+          const [gameState, setGameState] = useState('title'); 
+          const [currentLevel, setCurrentLevel] = useState(0);
+          const [selectedOption, setSelectedOption] = useState(null);
+          const [isAnswerCorrect, setIsAnswerCorrect] = useState(null);
+          const [showExplanation, setShowExplanation] = useState(false);
+
+          const [streak, setStreak] = useState(0); 
+          const [collectedRelics, setCollectedRelics] = useState([]); 
+          const [unlockedCombos, setUnlockedCombos] = useState([]); 
+          
+          const [selectedForCombo, setSelectedForCombo] = useState([]); 
+          const [fusedComboIndex, setFusedComboIndex] = useState(null);
+
+          // 音乐控制
+          const [isPlaying, setIsPlaying] = useState(false);
+          const audioRef = useRef(null);
+
+          const initAudio = () => {
+            if (!audioRef.current) {
+                audioRef.current = new Audio(ASSETS.bgm);
+                audioRef.current.loop = true;
+                audioRef.current.volume = 0.5;
+            }
+          }
+
+          useEffect(() => {
+            return () => {
+              if (audioRef.current) {
+                audioRef.current.pause();
+                audioRef.current = null;
+              }
+            };
+          }, []);
+
+          const toggleMusic = () => {
+            initAudio(); 
+            if (isPlaying) {
+              audioRef.current.pause();
+              setIsPlaying(false);
+            } else {
+              const playPromise = audioRef.current.play();
+              if (playPromise !== undefined) {
+                  playPromise.then(_ => {
+                      setIsPlaying(true);
+                  }).catch(error => {
+                      console.error("音乐播放失败:", error);
+                      alert("无法播放背景音乐，请检查 music 文件夹下是否有 bgm.mp3 文件。");
+                      setIsPlaying(false);
+                  });
+              }
+            }
+          };
+
+          const startGame = () => {
+              setGameState('dialogue1');
+              if (!isPlaying) toggleMusic();
+          }
+
+          const proceedToNextQuestion = () => {
+            setSelectedForCombo([]);
+            setFusedComboIndex(null);
+            if (currentLevel < LEVEL_DATA.length - 1) {
+              setCurrentLevel(prev => prev + 1);
+              setSelectedOption(null);
+              setIsAnswerCorrect(null);
+              setShowExplanation(false);
+              setGameState('playing');
+            } else {
+              setGameState('victory');
+            }
+          };
+
+          const nextLevel = () => {
+            let currentStreak = streak;
+            if (isAnswerCorrect) {
+              currentStreak += 1;
+              setStreak(currentStreak);
+            } else {
+              currentStreak = 0;
+              setStreak(0);
+            }
+
+            if (isAnswerCorrect && currentStreak > 0 && currentStreak % 2 === 0) {
+              if (collectedRelics.length < 4) {
+                setGameState('reward');
+              } else if (unlockedCombos.length < 6) {
+                setGameState('combine');
+              } else {
+                proceedToNextQuestion();
+              }
+            } else {
+              proceedToNextQuestion();
+            }
+          };
+
+          // 核心更新：在点击选项时触发自动生成的音效
+          const handleOptionClick = (index) => {
+            if (showExplanation) return;
+            setSelectedOption(index);
+            if (index === LEVEL_DATA[currentLevel].answer) {
+              setIsAnswerCorrect(true);
+              playCorrectSound(); // 答对播放“叮”
+              setTimeout(() => setShowExplanation(true), 500);
+            } else {
+              setIsAnswerCorrect(false);
+              playWrongSound(); // 答错播放“嗡”
+            }
+          };
+
+          const collectCurrentRelic = () => {
+            setCollectedRelics(prev => [...prev, prev.length]);
+            proceedToNextQuestion();
+          };
+
+          const handleToggleSelectForCombo = (relicId) => {
+            if (selectedForCombo.includes(relicId)) {
+              setSelectedForCombo(prev => prev.filter(id => id !== relicId));
+            } else if (selectedForCombo.length < 2) {
+              setSelectedForCombo(prev => [...prev, relicId]);
+            }
+          };
+
+          const handleFuse = () => {
+            if (selectedForCombo.length === 2) {
+              const comboIndex = COMBO_RELICS_INFO.findIndex(c => c.req.includes(selectedForCombo[0]) && c.req.includes(selectedForCombo[1]));
+              if (comboIndex !== -1) {
+                setFusedComboIndex(comboIndex);
+                if (!unlockedCombos.includes(comboIndex)) {
+                  setUnlockedCombos(prev => [...prev, comboIndex]);
+                }
+              }
+            }
+          };
+
+          // --- 渲染部分 ---
+          const renderTitleScreen = () => (
+            <div className="relative flex flex-col items-center justify-center h-full w-full overflow-hidden animate-fade-in text-center">
+              <div className="absolute inset-0 z-0 bg-sky-300">
+                <img src={ASSETS.scenes.title} alt="全屏封面" className="w-full h-full object-cover animate-fade-in-up" 
+                     onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }}/>
+                <div className="w-full h-full hidden items-center justify-center"><BookOpen className="text-4xl text-sky-400 opacity-50" /></div>
+                <div className="absolute inset-0 bg-black/20"></div>
+              </div>
+              <div className="relative z-10 flex flex-col items-center mt-20">
+                <div className="relative">
+                  <Sparkles className="absolute -top-10 -left-10 text-yellow-300 text-4xl animate-pulse" />
+                  <h1 className="text-6xl md:text-8xl font-bold text-white drop-shadow-[0_5px_5px_rgba(0,0,0,0.6)] tracking-wider font-serif">魔法学院</h1>
+                  <h2 className="text-3xl md:text-4xl text-yellow-100 font-bold mt-6 drop-shadow-[0_3px_3px_rgba(0,0,0,0.6)]">语灵学徒的试炼</h2>
+                </div>
+                <div className="mt-20 flex flex-col items-center space-y-6">
+                  <button onClick={startGame} className="px-10 py-5 bg-gradient-to-r from-emerald-400 to-green-500 hover:from-emerald-500 hover:to-green-600 text-white rounded-full font-bold text-2xl shadow-[0_0_20px_rgba(52,211,153,0.6)] hover:-translate-y-2 transition-all duration-300 flex items-center group border-2 border-white/50">
+                    开始冒险 <ArrowRight className="ml-3 text-2xl group-hover:translate-x-2 transition-transform" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+
+          const renderDialogue1 = () => (
+            <div className="flex flex-col justify-end h-full w-full animate-fade-in relative overflow-hidden bg-gradient-to-b from-emerald-200 to-emerald-600">
+              <div className="absolute left-0 md:left-10 top-0 w-[80%] md:w-[40%] h-[60%] md:h-[70%] z-0 flex items-end justify-center animate-fade-in-up pointer-events-none">
+                <img src={ASSETS.scenes.ally} alt="艾莉" className="w-full h-full object-contain object-bottom drop-shadow-2xl mask-image-bottom-gradient" />
+              </div>
+              <div className="relative z-10 w-full px-4 md:px-20 mb-6 md:mb-10">
+                <div className="bg-white/95 backdrop-blur-xl border-4 border-emerald-200 p-5 md:p-6 rounded-3xl shadow-2xl max-w-4xl mx-auto w-full relative">
+                  <div className="absolute -top-5 left-8 bg-emerald-500 text-white px-5 py-1.5 rounded-full font-bold shadow-md flex items-center text-sm md:text-base"><MessageCircle className="mr-2" /> 艾莉 (魔法学徒)</div>
+                  <p className="text-base md:text-xl text-gray-800 leading-relaxed mt-3 font-medium md:leading-relaxed">
+                    "早安！今天的语文试炼不仅能得到四大基础圣物，凑齐之后还能开启『魔法炼金炉』合成进阶传奇物品哦！快跟我进教室吧！"
+                  </p>
+                  <div className="flex justify-end mt-4">
+                    <button onClick={() => setGameState('dialogue2')} className="px-5 py-2 md:px-6 md:py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-full font-bold text-sm md:text-lg shadow-lg transition-all flex items-center">走进教室 <ArrowRight className="ml-2" /></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+
+          const renderDialogue2 = () => (
+            <div className="flex flex-col justify-end h-full w-full animate-fade-in relative overflow-hidden bg-gradient-to-b from-amber-200 to-amber-700">
+              <div className="absolute right-0 md:right-10 top-0 w-[80%] md:w-[40%] h-[60%] md:h-[70%] z-0 flex items-end justify-center animate-fade-in-up pointer-events-none">
+                <img src={ASSETS.scenes.teacher} alt="苍羽导师" className="w-full h-full object-contain object-bottom drop-shadow-2xl mask-image-bottom-gradient" />
+              </div>
+              <div className="relative z-10 w-full px-4 md:px-20 mb-6 md:mb-10">
+                <div className="bg-white/95 backdrop-blur-xl border-4 border-amber-200 p-5 md:p-6 rounded-3xl shadow-2xl max-w-4xl mx-auto w-full relative">
+                   <div className="absolute -top-5 right-8 bg-amber-600 text-white px-5 py-1.5 rounded-full font-bold shadow-md flex items-center text-sm md:text-base"><MessageCircle className="mr-2" /> 苍羽 (四年级导师)</div>
+                  <p className="text-base md:text-xl text-gray-800 leading-relaxed mt-3 font-medium md:leading-relaxed">
+                    "想要施展高级法术，必须精通量词、错别字与标点。连续答对即可开启炼金炉，将基础圣物两两融合。20重试炼，现在开始！"
+                  </p>
+                  <div className="flex justify-end mt-4">
+                    <button onClick={() => setGameState('playing')} className="px-5 py-2 md:px-6 md:py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white rounded-full font-bold text-sm md:text-lg shadow-[0_0_15px_rgba(245,158,11,0.5)] transition-all flex items-center animate-pulse">
+                      开启试炼 <Sparkles className="ml-2" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+
+          const renderPlayingScreen = () => {
+            const levelData = LEVEL_DATA[currentLevel];
+            const progressPercent = ((currentLevel) / LEVEL_DATA.length) * 100;
+            const isGettingBase = collectedRelics.length < 4;
+
+            return (
+              <div className="relative flex flex-col items-center justify-start h-full w-full overflow-y-auto animate-fade-in pb-32">
+                <div className="fixed inset-0 z-0 bg-indigo-900 pointer-events-none">
+                  <img src={ASSETS.scenes.barrier} alt="魔法结界" className="w-full h-full object-cover" />
+                  <div className="absolute inset-0 bg-indigo-900/60 backdrop-blur-sm"></div>
+                </div>
+
+                <div className="relative z-10 flex flex-col items-center justify-start w-full px-4 max-w-4xl mx-auto py-10 min-h-full">
+                  <div className="w-full mb-6 flex flex-col">
+                    <div className="flex justify-between text-white font-bold mb-2 text-lg drop-shadow-md">
+                      <span>试炼进度</span>
+                      <span>{currentLevel + 1} / {LEVEL_DATA.length}</span>
+                    </div>
+                    <div className="w-full h-4 bg-white/20 rounded-full overflow-hidden backdrop-blur-md">
+                      <div className="h-full bg-gradient-to-r from-cyan-400 to-blue-500 transition-all duration-700 shadow-[0_0_10px_rgba(34,211,238,0.8)]" style={{ width: `${progressPercent}%` }}></div>
+                    </div>
+                    {streak > 0 && streak % 2 !== 0 && (
+                       <div className="mt-2 text-right text-yellow-300 font-bold text-sm drop-shadow-md animate-pulse">
+                          再答对1题即可开启 {isGettingBase ? "基础盲盒" : "魔法炼金炉"}！
+                       </div>
+                    )}
+                  </div>
+
+                  <div className="bg-white/95 backdrop-blur-2xl border-4 border-indigo-200/50 p-6 md:p-12 rounded-[2rem] shadow-[0_0_50px_rgba(0,0,0,0.3)] w-full relative">
+                    <div className="absolute -top-6 left-1/2 transform -translate-x-1/2 bg-gradient-to-r from-indigo-500 to-purple-600 text-white px-10 py-3 rounded-full font-bold shadow-xl text-xl flex items-center whitespace-nowrap">
+                      <Star className="mr-2 text-yellow-300" /> {levelData.title}
+                    </div>
+                    <div className="mt-8 mb-10 text-2xl md:text-3xl text-gray-800 font-bold leading-relaxed whitespace-pre-line text-center">
+                      {levelData.question}
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+                      {levelData.options.map((option, index) => {
+                        let btnClass = "relative p-5 md:p-6 rounded-2xl border-2 font-bold text-xl md:text-2xl transition-all duration-300 hover:-translate-y-1 hover:shadow-lg ";
+                        if (selectedOption === index) {
+                          btnClass += index === levelData.answer ? "bg-green-100 border-green-500 text-green-700" : "bg-red-100 border-red-400 text-red-600 animate-shake";
+                        } else if (showExplanation && index === levelData.answer) {
+                          btnClass += "bg-green-100 border-green-500 text-green-700 animate-pulse";
+                        } else {
+                          btnClass += "bg-gray-50 border-gray-300 text-gray-700 hover:border-indigo-400 hover:text-indigo-600 hover:bg-indigo-50";
+                        }
+                        return (
+                          <button key={index} onClick={() => handleOptionClick(index)} disabled={showExplanation} className={btnClass}>
+                            {option}
+                            {selectedOption === index && index === levelData.answer && <CheckCircle2 className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl" />}
+                            {selectedOption === index && index !== levelData.answer && <XCircle className="absolute right-6 top-1/2 transform -translate-y-1/2 text-2xl" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {showExplanation && (
+                      <div className="mt-10 p-6 bg-indigo-50 border-2 border-indigo-200 rounded-2xl animate-fade-in-up">
+                        <h4 className="text-indigo-800 font-bold mb-3 flex items-center text-xl"><ShieldCheck className="mr-2" /> 导师解析：</h4>
+                        <p className="text-indigo-900 text-xl leading-relaxed">{levelData.explanation}</p>
+                        <button onClick={nextLevel} className="mt-8 w-full py-5 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white rounded-2xl font-bold text-2xl shadow-lg transition-all flex items-center justify-center group">
+                          {currentLevel < LEVEL_DATA.length - 1 ? (
+                            streak > 0 && (streak + 1) % 2 === 0 ? (collectedRelics.length < 4 ? "开启神秘盲盒！" : "🔥 进入炼金炉融合！") : "前往下一层结界"
+                          ) : "领取结业徽章"}
+                          <ArrowRight className="ml-3 group-hover:translate-x-3 transition-transform" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          };
+
+          const renderRewardScreen = () => {
+            const relicIndex = collectedRelics.length;
+            const relicImg = ASSETS.relics[relicIndex];
+            const relicInfo = BASE_RELICS_INFO[relicIndex];
+
+            return (
+              <div className="relative flex flex-col items-center justify-start h-full w-full overflow-y-auto animate-fade-in bg-gradient-to-br from-amber-300 via-orange-400 to-red-500 py-10 px-4 pb-32">
+                <div className="fixed inset-0 bg-white/10 backdrop-blur-sm z-0 pointer-events-none"></div>
+                <div className="relative z-10 flex flex-col items-center w-full max-w-3xl space-y-8 mt-10">
+                  <div className="text-center animate-fade-in-up">
+                    <h2 className="text-4xl md:text-5xl font-bold text-white drop-shadow-lg mb-4 tracking-wider">🎁 苍羽导师的赏赐 🎁</h2>
+                    <p className="text-lg md:text-xl text-orange-50 font-bold drop-shadow-md bg-black/30 px-6 py-2 rounded-full inline-block">获得基础圣物（收集满4个即可开启炼金）：</p>
+                  </div>
+                  <div className="w-full bg-white/95 rounded-[2rem] p-6 shadow-2xl backdrop-blur-xl border-8 border-yellow-200 transform transition-transform hover:scale-105 duration-500 relative overflow-hidden">
+                    <div className="w-full aspect-square bg-gray-100 rounded-2xl overflow-hidden shadow-inner relative flex items-center justify-center border-4 border-yellow-100">
+                       <img src={relicImg} alt={relicInfo.name} className="w-full h-full object-cover animate-fade-in" />
+                    </div>
+                    <div className="mt-6 text-center">
+                      <h3 className="text-3xl font-bold text-orange-600 mb-3">{relicInfo.name}</h3>
+                      <p className="text-gray-700 text-lg md:text-xl leading-relaxed font-medium bg-orange-50 p-4 rounded-xl border border-orange-100">{relicInfo.desc}</p>
+                    </div>
+                  </div>
+                  <button onClick={collectCurrentRelic} className="mt-8 px-12 py-5 bg-gradient-to-r from-yellow-400 to-orange-500 hover:from-yellow-500 hover:to-orange-600 text-white rounded-full font-bold text-2xl shadow-[0_0_20px_rgba(245,158,11,0.8)] transition-all flex items-center transform hover:-translate-y-2 border-2 border-white/50">
+                    <Gift className="mr-3" /> 收下圣物，继续闯关！
+                  </button>
+                </div>
+              </div>
+            );
+          };
+
+          const renderCombineScreen = () => {
+            if (fusedComboIndex !== null) {
+              const comboInfo = COMBO_RELICS_INFO[fusedComboIndex];
+              const comboImg = ASSETS.combos[fusedComboIndex];
+              return (
+                <div className="relative flex flex-col items-center justify-start h-full w-full overflow-y-auto animate-fade-in bg-gradient-to-br from-purple-700 via-fuchsia-600 to-pink-500 py-10 px-4 pb-32">
+                  <div className="relative z-10 flex flex-col items-center w-full max-w-3xl space-y-8 mt-10">
+                    <div className="text-center animate-fade-in-up">
+                      <h2 className="text-4xl md:text-5xl font-bold text-white drop-shadow-[0_0_15px_rgba(255,255,255,0.8)] mb-4 tracking-wider">🌟 炼金大成功 🌟</h2>
+                      <p className="text-lg md:text-xl text-pink-100 font-bold bg-black/30 px-6 py-2 rounded-full inline-block">两件圣物产生了奇妙的共鸣，诞生了进阶传奇！</p>
+                    </div>
+                    <div className="w-full bg-white/95 rounded-[2rem] p-6 shadow-[0_0_50px_rgba(236,72,153,0.5)] border-8 border-pink-300 relative overflow-hidden animate-fade-in-up">
+                      <div className="w-full aspect-square bg-gray-100 rounded-2xl overflow-hidden shadow-inner relative flex items-center justify-center border-4 border-pink-100">
+                         <img src={comboImg} alt={comboInfo.name} className="w-full h-full object-cover animate-fade-in" />
+                      </div>
+                      <div className="mt-6 text-center">
+                        <h3 className="text-3xl font-bold text-fuchsia-700 mb-3">{comboInfo.name}</h3>
+                        <p className="text-gray-700 text-lg md:text-xl leading-relaxed font-medium bg-pink-50 p-4 rounded-xl border border-pink-100">{comboInfo.desc}</p>
+                      </div>
+                    </div>
+                    <button onClick={proceedToNextQuestion} className="mt-8 px-12 py-5 bg-gradient-to-r from-pink-400 to-rose-500 hover:from-pink-500 hover:to-rose-600 text-white rounded-full font-bold text-2xl shadow-[0_0_20px_rgba(244,63,94,0.8)] transition-all flex items-center transform hover:-translate-y-2 border-2 border-white/50">
+                      <Star className="mr-3" /> 收下传奇，继续闯关！
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            const isPairUnlocked = selectedForCombo.length === 2 && unlockedCombos.includes(COMBO_RELICS_INFO.findIndex(c => c.req.includes(selectedForCombo[0]) && c.req.includes(selectedForCombo[1])));
+
+            return (
+              <div className="relative flex flex-col items-center justify-start h-full w-full overflow-y-auto animate-fade-in bg-gradient-to-br from-indigo-900 via-purple-900 to-violet-900 py-10 px-4 pb-32">
+                <div className="relative z-10 flex flex-col items-center w-full max-w-4xl space-y-8 mt-4">
+                  <div className="text-center animate-fade-in-up">
+                    <h2 className="text-4xl md:text-5xl font-bold text-white drop-shadow-[0_0_15px_rgba(167,139,250,0.8)] mb-4 tracking-wider"><Flame className="inline text-purple-400 mr-2 mb-2"/>魔法炼金炉</h2>
+                    <p className="text-lg md:text-xl text-purple-200 font-bold bg-black/40 px-6 py-2 rounded-full inline-block">请点击选择 【两件】 基础圣物进行合成：</p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4 md:gap-8 w-full max-w-2xl px-4">
+                    {BASE_RELICS_INFO.map((relic) => {
+                      const isSelected = selectedForCombo.includes(relic.id);
+                      const img = ASSETS.relics[relic.id];
+                      return (
+                        <div key={relic.id} onClick={() => handleToggleSelectForCombo(relic.id)} className={`cursor-pointer rounded-2xl overflow-hidden border-4 transition-all duration-300 transform ${isSelected ? 'border-purple-400 scale-105 shadow-[0_0_30px_rgba(192,132,252,0.6)]' : 'border-transparent hover:border-white/50 hover:scale-105'}`}>
+                          <div className="aspect-square bg-gray-800 relative">
+                            <img src={img} className="w-full h-full object-cover" alt="relic"/>
+                            {isSelected && <div className="absolute inset-0 bg-purple-500/20 mix-blend-overlay"></div>}
+                          </div>
+                          <div className={`p-3 text-center font-bold ${isSelected ? 'bg-purple-600 text-white' : 'bg-gray-800 text-purple-200'}`}>{relic.name}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-col items-center mt-8 w-full">
+                    {selectedForCombo.length === 2 ? (
+                      isPairUnlocked ? (
+                        <button disabled className="px-10 py-5 bg-gray-600 text-gray-300 rounded-full font-bold text-xl border-2 border-gray-500 cursor-not-allowed">
+                          这个配方已经发现过了哦
+                        </button>
+                      ) : (
+                        <button onClick={handleFuse} className="px-12 py-5 bg-gradient-to-r from-purple-500 to-fuchsia-500 hover:from-purple-400 hover:to-fuchsia-400 text-white rounded-full font-bold text-2xl shadow-[0_0_30px_rgba(217,70,239,0.8)] transition-all animate-pulse transform hover:scale-110 border-2 border-white/80 flex items-center">
+                          <Flame className="mr-2" /> 开始融合！
+                        </button>
+                      )
+                    ) : (
+                      <div className="text-purple-300/60 font-bold text-xl h-16 flex items-center">还需选择 {2 - selectedForCombo.length} 件圣物</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          };
+
+          const renderVictoryScreen = () => {
+            return (
+              <div className="flex flex-col items-center justify-start h-full text-center space-y-8 animate-fade-in relative z-10 px-4 bg-gradient-to-b from-teal-400 via-emerald-400 to-green-500 w-full overflow-y-auto py-10 pb-32">
+                <div className="relative mt-4">
+                  <ShieldCheck className="text-yellow-300 text-8xl animate-bounce drop-shadow-[0_0_30px_rgba(253,224,71,0.8)] mx-auto" />
+                  <h1 className="text-4xl md:text-7xl font-bold text-white drop-shadow-lg tracking-wider mt-6">完美结业！</h1>
+                  <p className="text-xl md:text-2xl text-green-50 font-bold mt-4 max-w-3xl drop-shadow-md leading-relaxed">正式授予你<span className="text-yellow-300 text-3xl mx-2">『高阶炼金语灵法师』</span>徽章！</p>
+                </div>
+
+                <div className="w-full max-w-5xl bg-white/20 backdrop-blur-md rounded-3xl p-6 md:p-8 mt-8 border-2 border-white/30 shadow-2xl space-y-8">
+                  <div>
+                    <h3 className="text-2xl text-white font-bold mb-4 flex items-center drop-shadow-md"><Sparkles className="mr-2 text-yellow-300"/> 基础圣物</h3>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                      {BASE_RELICS_INFO.map((relic, idx) => (
+                        <div key={idx} className="bg-white/90 rounded-2xl p-2 shadow-lg group relative">
+                          <div className="aspect-square bg-gray-100 rounded-xl overflow-hidden relative">
+                            <img src={ASSETS.relics[idx]} alt={relic.name} className="w-full h-full object-cover" />
+                          </div>
+                          <div className="mt-2 text-sm font-bold text-emerald-800 line-clamp-1">{relic.name}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {unlockedCombos.length > 0 && (
+                    <div className="pt-6 border-t border-white/30">
+                      <h3 className="text-2xl text-white font-bold mb-4 flex items-center drop-shadow-md"><Flame className="mr-2 text-pink-300"/> 传奇进阶图鉴 ({unlockedCombos.length}/6)</h3>
+                      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                        {COMBO_RELICS_INFO.map((combo, idx) => {
+                          const isUnlocked = unlockedCombos.includes(idx);
+                          return (
+                            <div key={idx} className={`rounded-2xl p-2 shadow-lg transition-all relative group ${isUnlocked ? 'bg-gradient-to-br from-pink-50 to-purple-50' : 'bg-gray-800/60 grayscale'}`}>
+                              <div className="aspect-square bg-gray-200 rounded-xl overflow-hidden relative border-2 border-white/50">
+                                {isUnlocked ? <img src={ASSETS.combos[idx]} alt={combo.name} className="w-full h-full object-cover" /> : <div className="flex items-center justify-center h-full text-white/30 font-bold text-4xl">?</div>}
+                              </div>
+                              <div className={`mt-2 text-sm font-bold line-clamp-1 ${isUnlocked ? 'text-purple-800' : 'text-gray-400'}`}>{isUnlocked ? combo.name : '未发现配方'}</div>
+                              <div className="text-xs text-gray-500">{BASE_RELICS_INFO[combo.req[0]].name} + {BASE_RELICS_INFO[combo.req[1]].name}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+                
+                <div className="flex w-full justify-center mt-12">
+                  <button onClick={() => { setGameState('title'); setCurrentLevel(0); setStreak(0); setCollectedRelics([]); setUnlockedCombos([]); setSelectedForCombo([]); setFusedComboIndex(null); }} className="px-12 py-4 bg-white/90 hover:bg-white text-emerald-700 rounded-full font-bold text-xl shadow-xl hover:shadow-2xl transition-all duration-300 flex items-center justify-center backdrop-blur-sm">
+                    <BookOpen className="mr-2" /> 重新开始新一轮收集
+                  </button>
+                </div>
+              </div>
+            );
+          };
+
+          return (
+            <div className="relative w-full h-screen overflow-hidden font-sans selection:bg-amber-300">
+              <button onClick={toggleMusic} className={`absolute top-6 right-6 z-50 p-3 bg-white/30 hover:bg-white/60 backdrop-blur-md rounded-full shadow-lg transition-all text-gray-800 text-2xl ${!isPlaying ? 'animate-bounce' : ''}`} title="开关背景音乐">
+                {isPlaying ? <Volume2 /> : <VolumeX />}
+              </button>
+              <div className="relative w-full h-full z-10">
+                {gameState === 'title' && renderTitleScreen()}
+                {gameState === 'dialogue1' && renderDialogue1()}
+                {gameState === 'dialogue2' && renderDialogue2()}
+                {gameState === 'playing' && renderPlayingScreen()}
+                {gameState === 'reward' && renderRewardScreen()}
+                {gameState === 'combine' && renderCombineScreen()}
+                {gameState === 'victory' && renderVictoryScreen()}
+              </div>
+            </div>
+          );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
